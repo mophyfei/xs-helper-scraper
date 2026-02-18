@@ -1,0 +1,58 @@
+name: Weekly XS Helper Scraper
+
+on:
+  schedule:
+    # 每週一 UTC 01:00（台灣早上 9 點）
+    - cron: '0 1 * * 1'
+  workflow_dispatch:
+    inputs:
+      full_refresh:
+        description: '強制重新下載所有頁面'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout scraper repo
+        uses: actions/checkout@v4
+
+      - name: Clone xs-helper data repo
+        run: |
+          git clone https://x-access-token:${{ secrets.XS_HELPER_PAT }}@github.com/mophyfei/xs-helper.git xs-helper-data
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run scraper (incremental)
+        if: ${{ github.event.inputs.full_refresh != 'true' }}
+        run: python xs_scraper.py --no-git
+        env:
+          BACKUP_DIR: xs-helper-data/xs-helper backup
+
+      - name: Run scraper (full refresh)
+        if: ${{ github.event.inputs.full_refresh == 'true' }}
+        run: python xs_scraper.py --full --no-git
+        env:
+          BACKUP_DIR: xs-helper-data/xs-helper backup
+
+      - name: Commit and push to xs-helper
+        working-directory: xs-helper-data
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add "xs-helper backup/"
+          git diff --cached --quiet && echo "No changes to commit" && exit 0
+          git commit -m "Update docs: $(date -u +'%Y-%m-%d %H:%M:%S')"
+          git push
